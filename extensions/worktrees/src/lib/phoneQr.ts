@@ -20,10 +20,17 @@ export interface PhoneQrTarget {
   backendHttpsPort?: number;
 }
 
+export interface ExtraInfo {
+  title: string;
+  value: string;
+}
+
 export interface ExtraTarget {
   label: string;
   url: string;
   image: string;
+  info: ExtraInfo[];
+  warnings: string[];
 }
 
 export interface PhoneQr {
@@ -35,6 +42,27 @@ export interface PhoneQr {
   appImage: string;
   /** Further places to open this worktree, one per `EXTRA=<label> <url>` line. */
   extras: ExtraTarget[];
+}
+
+function linesFor(
+  values: Map<string, string[]>,
+  key: string,
+  label: string,
+): string[] {
+  const prefix = `${label} `;
+  return (values.get(key) ?? [])
+    .filter((value) => value.startsWith(prefix))
+    .map((value) => value.slice(prefix.length));
+}
+
+function parseInfo(line: string): ExtraInfo[] {
+  const separator = line.indexOf(": ");
+  if (separator <= 0) {
+    return [];
+  }
+  return [
+    { title: line.slice(0, separator), value: line.slice(separator + 2) },
+  ];
 }
 
 function parseUrls(stdout: string): Map<string, string[]> {
@@ -50,10 +78,23 @@ function parseUrls(stdout: string): Map<string, string[]> {
   return values;
 }
 
-function parseExtras(values: Map<string, string[]>) {
+function parseExtras(
+  values: Map<string, string[]>,
+): Omit<ExtraTarget, "image">[] {
   return (values.get("EXTRA") ?? []).flatMap((value) => {
-    const match = /^(.+) (\S+)$/.exec(value);
-    return match === null ? [] : [{ label: match[1], url: match[2] }];
+    const match = /^(\S+) (\S+)$/.exec(value);
+    if (match === null) {
+      return [];
+    }
+    const [, label, url] = match;
+    return [
+      {
+        label,
+        url,
+        info: linesFor(values, "EXTRA_INFO", label).flatMap(parseInfo),
+        warnings: linesFor(values, "EXTRA_WARN", label),
+      },
+    ];
   });
 }
 
@@ -147,10 +188,9 @@ export async function phoneQr(
   const [certImage, appImage, ...extras] = await Promise.all([
     renderQr("cert", certUrl),
     renderQr("app", appUrl),
-    ...parseExtras(values).map(async ({ label, url }) => ({
-      label,
-      url,
-      image: await renderQr("extra", url),
+    ...parseExtras(values).map(async (extra) => ({
+      ...extra,
+      image: await renderQr("extra", extra.url),
     })),
   ]);
   return { ip, certUrl, appUrl, certImage, appImage, extras };

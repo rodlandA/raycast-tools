@@ -84,10 +84,32 @@ function warnings({ running, port, backend }: Reading, worktree: string) {
   return lines.join("\n>\n");
 }
 
+const EXTRA_HTTPS_NOTE =
+  "If the browser warns about the certificate, tap through it the first time on each phone.";
+
 function extraSections(extras: ExtraTarget[]): string[] {
-  return extras.flatMap(({ label, image }) => [
-    `## ${label}`,
+  return extras.flatMap(({ label, url, image, warnings }) => [
+    ...warnings.map((warning) => `> ⚠️ ${warning}`),
+    `## Open ${label}`,
+    ...(url.startsWith("https:") ? [EXTRA_HTTPS_NOTE] : []),
     `![${label}](${image}?raycast-width=${QR_WIDTH})`,
+  ]);
+}
+
+function extraRows(extras: ExtraTarget[]) {
+  return extras.flatMap(({ label, url, info }) => [
+    <Detail.Metadata.Separator key={`${url}-separator`} />,
+    <Detail.Metadata.TagList key={`${url}-state`} title={label}>
+      <Detail.Metadata.TagList.Item text="running" color={Color.Green} />
+    </Detail.Metadata.TagList>,
+    <Detail.Metadata.Label key={`${url}-url`} title="URL" text={url} />,
+    ...info.map(({ title, value }) => (
+      <Detail.Metadata.Label
+        key={`${url}-${title}`}
+        title={title}
+        text={value}
+      />
+    )),
   ]);
 }
 
@@ -124,15 +146,11 @@ function markdown(reading: Reading, worktree: string): string {
 
 function metadata(reading: Reading, name: string) {
   const { qr, running, port, selfServing } = reading;
-  const extraRows = qr.extras.map(({ label, url }) => (
-    <Detail.Metadata.Label key={url} title={label} text={url} />
-  ));
   if (showsOnlyExtras(reading)) {
     return (
       <Detail.Metadata>
         <Detail.Metadata.Label title="Worktree" text={name} />
-        <Detail.Metadata.Separator />
-        {extraRows}
+        {extraRows(qr.extras)}
       </Detail.Metadata>
     );
   }
@@ -151,7 +169,7 @@ function metadata(reading: Reading, name: string) {
         <Detail.Metadata.Label title="Certificate" text={qr.certUrl} />
       )}
       <Detail.Metadata.Label title="App" text={qr.appUrl} />
-      {extraRows}
+      {extraRows(qr.extras)}
     </Detail.Metadata>
   );
 }

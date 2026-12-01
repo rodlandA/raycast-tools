@@ -10,14 +10,13 @@ import {
   Keyboard,
 } from "@raycast/api";
 import { usePromise } from "@raycast/utils";
-import { existsSync } from "node:fs";
-import { join } from "node:path";
 import { worktreeAccessories } from "../lib/accessories";
 import { inspectDevServers } from "../lib/devServers";
 import { findRepos } from "../lib/repos";
 import { RootDropdown, useRoots } from "../lib/useRoots";
 import { errorMessage } from "../lib/exec";
 import { hasHelper } from "../lib/helpers";
+import { hasPhoneQrScript, inspectExtras } from "../lib/phoneQr";
 import {
   openClaudePanes,
   openInEditor,
@@ -33,7 +32,6 @@ import {
   Worktree,
 } from "../lib/worktrees";
 import { NewWorktreeForm } from "./NewWorktreeForm";
-import { inspectExtras } from "../lib/phoneQr";
 import { PhoneQrDetail } from "./PhoneQrDetail";
 import { ScriptList } from "./ScriptList";
 
@@ -57,8 +55,8 @@ export function WorktreeList({ mode }: { mode: Mode }) {
 
   // Phone QR is driven by a script the worktree or its repository supplies.
   function canPhoneQr(worktree: Worktree): boolean {
-    return [worktree.path, expandHome(worktree.repoPath)].some((root) =>
-      existsSync(join(root, "scripts", "phone-qr.sh")),
+    return [worktree.path, expandHome(worktree.repoPath)].some(
+      hasPhoneQrScript,
     );
   }
 

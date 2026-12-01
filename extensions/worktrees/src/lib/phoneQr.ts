@@ -10,7 +10,7 @@ import { expandHome } from "./worktrees";
 const QR_PIXELS = 512;
 const CACHE_DIR = "Library/Caches/worktrees-phone-qr";
 const SCRIPT = join("scripts", "phone-qr.sh");
-const EXTRAS_TIMEOUT_MS = 10_000;
+const SCRIPT_TIMEOUT_MS = 10_000;
 
 export const DEFAULT_FRONTEND_PORT = 3000;
 const DEFAULT_BACKEND_HTTPS_PORT = 5234;
@@ -103,30 +103,41 @@ function parseExtras(
 async function readUrls(
   root: string,
   args: string[],
-  timeoutMs?: number,
 ): Promise<Map<string, string[]>> {
-  return parseUrls(await exec(join(root, SCRIPT), args, root, timeoutMs));
+  return parseUrls(
+    await exec(join(root, SCRIPT), args, root, SCRIPT_TIMEOUT_MS),
+  );
+}
+
+export function hasPhoneQrScript(dir: string): boolean {
+  return existsSync(join(dir, SCRIPT));
+}
+
+// Bare --urls: a worktree's copy can predate the flags scriptArgs passes.
+async function ownExtras(
+  worktree: string,
+): Promise<Omit<ExtraTarget, "image">[]> {
+  if (!hasPhoneQrScript(worktree)) {
+    return [];
+  }
+  try {
+    return parseExtras(await readUrls(worktree, ["--urls"]));
+  } catch {
+    return [];
+  }
 }
 
 /** Worktree path to the labels of the extra targets its own phone-qr.sh reports. */
 export async function inspectExtras(
   worktrees: string[],
 ): Promise<Map<string, string[]>> {
-  const labels = await Promise.all(worktrees.map(runningExtras));
-  return new Map(worktrees.map((worktree, i) => [worktree, labels[i]]));
-}
-
-async function runningExtras(worktree: string): Promise<string[]> {
-  if (!existsSync(join(worktree, SCRIPT))) {
-    return [];
-  }
-  try {
-    return parseExtras(
-      await readUrls(worktree, ["--urls"], EXTRAS_TIMEOUT_MS),
-    ).map(({ label }) => label);
-  } catch {
-    return [];
-  }
+  const extras = await Promise.all(worktrees.map(ownExtras));
+  return new Map(
+    worktrees.map((worktree, i) => [
+      worktree,
+      extras[i].map(({ label }) => label),
+    ]),
+  );
 }
 
 // Named for their content so a changed address never reuses a cached image.
@@ -161,24 +172,17 @@ function scriptArgs({
   return args;
 }
 
-// The worktree's own script knows what that worktree runs; the repository's covers one that predates it.
-function scriptRoot(worktree: string, repoPath: string): string {
-  return existsSync(join(worktree, SCRIPT)) ? worktree : expandHome(repoPath);
-}
-
-/**
- * Builds the phone URLs by asking the worktree's phone-qr.sh, so the
- * addresses stay defined in one place, and renders each as a PNG.
- */
 export async function phoneQr(
   worktree: string,
   repoPath: string,
   target: PhoneQrTarget,
 ): Promise<PhoneQr> {
-  const root = scriptRoot(worktree, repoPath);
+  const repo = expandHome(repoPath);
+  const root = hasPhoneQrScript(repo) ? repo : worktree;
   const values = await readUrls(root, scriptArgs(target));
   // The repository's script reports what the main checkout deployed, not this worktree.
-  const ownExtras = root === worktree ? parseExtras(values) : [];
+  const targets =
+    root === worktree ? parseExtras(values) : await ownExtras(worktree);
 
   const [ip] = values.get("IP") ?? [];
   const [certUrl] = values.get("CERT_URL") ?? [];
@@ -191,7 +195,7 @@ export async function phoneQr(
   const [certImage, appImage, ...extras] = await Promise.all([
     renderQr("cert", certUrl),
     renderQr("app", appUrl),
-    ...ownExtras.map(async (extra) => ({
+    ...targets.map(async (extra) => ({
       ...extra,
       image: await renderQr("extra", extra.url),
     })),

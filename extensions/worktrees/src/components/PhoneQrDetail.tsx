@@ -97,15 +97,15 @@ function extraSections(extras: ExtraTarget[]): string[] {
 }
 
 function extraRows(extras: ExtraTarget[]) {
-  return extras.flatMap(({ label, url, info }) => [
-    <Detail.Metadata.Separator key={`${url}-separator`} />,
-    <Detail.Metadata.TagList key={`${url}-state`} title={label}>
+  return extras.flatMap(({ label, url, info }, i) => [
+    <Detail.Metadata.Separator key={`${i}-separator`} />,
+    <Detail.Metadata.TagList key={`${i}-state`} title={label}>
       <Detail.Metadata.TagList.Item text="running" color={Color.Green} />
     </Detail.Metadata.TagList>,
-    <Detail.Metadata.Label key={`${url}-url`} title="URL" text={url} />,
-    ...info.map(({ title, value }) => (
+    <Detail.Metadata.Label key={`${i}-url`} title="URL" text={url} />,
+    ...info.map(({ title, value }, j) => (
       <Detail.Metadata.Label
-        key={`${url}-${title}`}
+        key={`${i}-info-${j}`}
         title={title}
         text={value}
       />
@@ -187,7 +187,7 @@ function copyActions(reading: Reading) {
   const actions = showsOnlyExtras(reading) ? extras : [...own, ...extras];
   return actions.map(({ title, content }, i) => (
     <Action.CopyToClipboard
-      key={title}
+      key={i}
       title={title}
       content={content}
       shortcut={i === 0 ? Keyboard.Shortcut.Common.Copy : undefined}

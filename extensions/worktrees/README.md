@@ -69,7 +69,15 @@ the first one is ⌘↵:
 `passing`, `failing` or `running` from its checks.
 
 **Phone QR** — QR codes for opening a worktree's running dev server on a phone.
-Only shown for repositories that provide a `scripts/phone-qr.sh`.
+Only shown for worktrees or repositories that provide a `scripts/phone-qr.sh`.
+The repository's copy is called with `--urls` and prints `IP=`, `CERT_URL=` and
+`APP_URL=` lines. The worktree's own copy, called with bare `--urls`, reports
+what that worktree runs elsewhere: each `EXTRA=<label> <url>` line becomes one
+more QR code, `EXTRA_INFO=<label> <title>: <value>` adds a row under it and
+`EXTRA_WARN=<label> <text>` a warning above it. With no dev server running,
+those are all the view shows. The list tags each worktree with its running
+extras, which means opening Phone QR runs every worktree's own script — code
+from whatever branch is checked out there. Each run is stopped after 10 s.
 
 ## What the actions need
 
@@ -89,5 +97,5 @@ Only shown for repositories that provide a `scripts/phone-qr.sh`.
 Raycast starts an extension with a minimal `PATH`, so `src/lib/exec.ts` sets one
 that covers `/opt/homebrew/bin`, `/usr/local/bin` and `~/.local/bin` — without
 it `git`, `gh` and `code` are not found. Phone QR writes its images to
-`~/Library/Caches/worktrees-phone-qr/`, because Raycast markdown ignores
-`file://` images.
+`~/Library/Caches/worktrees-phone-qr/` and links them by absolute path, because
+Raycast 2 does not expand `~` in markdown images.

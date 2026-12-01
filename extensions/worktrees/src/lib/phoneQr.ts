@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -7,6 +9,8 @@ import { expandHome } from "./worktrees";
 
 const QR_PIXELS = 512;
 const CACHE_DIR = "Library/Caches/worktrees-phone-qr";
+const SCRIPT = join("scripts", "phone-qr.sh");
+const SCRIPT_TIMEOUT_MS = 10_000;
 
 export const DEFAULT_FRONTEND_PORT = 3000;
 const DEFAULT_BACKEND_HTTPS_PORT = 5234;
@@ -18,34 +22,134 @@ export interface PhoneQrTarget {
   backendHttpsPort?: number;
 }
 
+export interface ExtraInfo {
+  title: string;
+  value: string;
+}
+
+export interface ExtraTarget {
+  label: string;
+  url: string;
+  image: string;
+  info: ExtraInfo[];
+  warnings: string[];
+}
+
 export interface PhoneQr {
   ip: string;
   certUrl: string;
   appUrl: string;
-  /** Tilde paths: Raycast markdown renders those and ignores `file://` ones. */
+  /** Absolute paths: Raycast 2 does not expand `~` in markdown images. */
   certImage: string;
   appImage: string;
+  /** Further places to open this worktree, one per `EXTRA=<label> <url>` line. */
+  extras: ExtraTarget[];
 }
 
-function parseUrls(stdout: string): Map<string, string> {
-  const values = new Map<string, string>();
+function linesFor(
+  values: Map<string, string[]>,
+  key: string,
+  label: string,
+): string[] {
+  const prefix = `${label} `;
+  return (values.get(key) ?? [])
+    .filter((value) => value.startsWith(prefix))
+    .map((value) => value.slice(prefix.length));
+}
+
+function parseInfo(line: string): ExtraInfo[] {
+  const separator = line.indexOf(": ");
+  if (separator <= 0) {
+    return [];
+  }
+  return [
+    { title: line.slice(0, separator), value: line.slice(separator + 2) },
+  ];
+}
+
+function parseUrls(stdout: string): Map<string, string[]> {
+  const values = new Map<string, string[]>();
   for (const line of stdout.split("\n")) {
     const separator = line.indexOf("=");
     if (separator > 0) {
-      values.set(line.slice(0, separator), line.slice(separator + 1).trim());
+      const key = line.slice(0, separator);
+      const value = line.slice(separator + 1).trim();
+      values.set(key, [...(values.get(key) ?? []), value]);
     }
   }
   return values;
 }
 
+function parseExtras(
+  values: Map<string, string[]>,
+): Omit<ExtraTarget, "image">[] {
+  return (values.get("EXTRA") ?? []).flatMap((value) => {
+    const match = /^(\S+) (\S+)$/.exec(value);
+    if (match === null) {
+      return [];
+    }
+    const [, label, url] = match;
+    return [
+      {
+        label,
+        url,
+        info: linesFor(values, "EXTRA_INFO", label).flatMap(parseInfo),
+        warnings: linesFor(values, "EXTRA_WARN", label),
+      },
+    ];
+  });
+}
+
+async function readUrls(
+  root: string,
+  args: string[],
+): Promise<Map<string, string[]>> {
+  return parseUrls(
+    await exec(join(root, SCRIPT), args, root, SCRIPT_TIMEOUT_MS),
+  );
+}
+
+export function hasPhoneQrScript(dir: string): boolean {
+  return existsSync(join(dir, SCRIPT));
+}
+
+// Bare --urls: a worktree's copy can predate the flags scriptArgs passes.
+async function ownExtras(
+  worktree: string,
+): Promise<Omit<ExtraTarget, "image">[]> {
+  if (!hasPhoneQrScript(worktree)) {
+    return [];
+  }
+  try {
+    return parseExtras(await readUrls(worktree, ["--urls"]));
+  } catch {
+    return [];
+  }
+}
+
+/** Worktree path to the labels of the extra targets its own phone-qr.sh reports. */
+export async function inspectExtras(
+  worktrees: string[],
+): Promise<Map<string, string[]>> {
+  const extras = await Promise.all(worktrees.map(ownExtras));
+  return new Map(
+    worktrees.map((worktree, i) => [
+      worktree,
+      extras[i].map(({ label }) => label),
+    ]),
+  );
+}
+
 // Named for their content so a changed address never reuses a cached image.
 async function renderQr(name: string, url: string): Promise<string> {
-  const file = `${name}-${url.replace(/\W+/g, "-")}.png`;
-  await QRCode.toFile(join(homedir(), CACHE_DIR, file), url, {
+  const hash = createHash("sha256").update(url).digest("hex").slice(0, 16);
+  const file = `${name}-${hash}.png`;
+  const path = join(homedir(), CACHE_DIR, file);
+  await QRCode.toFile(path, url, {
     width: QR_PIXELS,
     margin: 2,
   });
-  return `~/${CACHE_DIR}/${file}`;
+  return path;
 }
 
 // Flags only where they differ from the defaults, so a checkout whose phone-qr.sh predates them still works.
@@ -68,29 +172,33 @@ function scriptArgs({
   return args;
 }
 
-/**
- * Builds the two phone URLs by asking the repository's own phone-qr.sh, so the
- * addresses stay defined in one place, and renders each as a PNG.
- */
 export async function phoneQr(
+  worktree: string,
   repoPath: string,
   target: PhoneQrTarget,
 ): Promise<PhoneQr> {
-  const root = expandHome(repoPath);
-  const script = join(root, "scripts", "phone-qr.sh");
-  const values = parseUrls(await exec(script, scriptArgs(target), root));
+  const repo = expandHome(repoPath);
+  const root = hasPhoneQrScript(repo) ? repo : worktree;
+  const values = await readUrls(root, scriptArgs(target));
+  // The repository's script reports what the main checkout deployed, not this worktree.
+  const targets =
+    root === worktree ? parseExtras(values) : await ownExtras(worktree);
 
-  const ip = values.get("IP");
-  const certUrl = values.get("CERT_URL");
-  const appUrl = values.get("APP_URL");
+  const [ip] = values.get("IP") ?? [];
+  const [certUrl] = values.get("CERT_URL") ?? [];
+  const [appUrl] = values.get("APP_URL") ?? [];
   if (ip === undefined || certUrl === undefined || appUrl === undefined) {
     throw new Error("phone-qr.sh did not report an address");
   }
 
   await mkdir(join(homedir(), CACHE_DIR), { recursive: true });
-  const [certImage, appImage] = await Promise.all([
+  const [certImage, appImage, ...extras] = await Promise.all([
     renderQr("cert", certUrl),
     renderQr("app", appUrl),
+    ...targets.map(async (extra) => ({
+      ...extra,
+      image: await renderQr("extra", extra.url),
+    })),
   ]);
-  return { ip, certUrl, appUrl, certImage, appImage };
+  return { ip, certUrl, appUrl, certImage, appImage, extras };
 }

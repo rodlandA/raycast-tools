@@ -10,14 +10,13 @@ import {
   Keyboard,
 } from "@raycast/api";
 import { usePromise } from "@raycast/utils";
-import { existsSync } from "node:fs";
-import { join } from "node:path";
 import { worktreeAccessories } from "../lib/accessories";
 import { inspectDevServers } from "../lib/devServers";
 import { findRepos } from "../lib/repos";
 import { RootDropdown, useRoots } from "../lib/useRoots";
 import { errorMessage } from "../lib/exec";
 import { hasHelper } from "../lib/helpers";
+import { hasPhoneQrScript, inspectExtras } from "../lib/phoneQr";
 import {
   openClaudePanes,
   openInEditor,
@@ -45,13 +44,19 @@ export function WorktreeList({ mode }: { mode: Mode }) {
   ]);
   const { data: servers } = usePromise(inspectDevServers, []);
   const repos = data ?? [];
+  const { data: extras } = usePromise(
+    inspectExtras,
+    [repos.flatMap((repo) => repo.worktrees.map((worktree) => worktree.path))],
+    // Runs every worktree's script, so only where the user asked for Phone QR.
+    { execute: data !== undefined && mode === "phone-qr" },
+  );
   const canRunClaude = hasHelper("cl");
   const canReview = hasHelper("git-review");
 
-  // Phone QR is driven by a script the repository has to supply itself.
+  // Phone QR is driven by a script the worktree or its repository supplies.
   function canPhoneQr(worktree: Worktree): boolean {
-    return existsSync(
-      join(expandHome(worktree.repoPath), "scripts", "phone-qr.sh"),
+    return [worktree.path, expandHome(worktree.repoPath)].some(
+      hasPhoneQrScript,
     );
   }
 
@@ -286,7 +291,7 @@ export function WorktreeList({ mode }: { mode: Mode }) {
               title={worktree.name}
               keywords={[repo.name, worktree.branch]}
               icon={worktree.isMain ? Icon.House : Icon.Folder}
-              accessories={worktreeAccessories(worktree, servers)}
+              accessories={worktreeAccessories(worktree, servers, extras)}
               actions={actionsFor(worktree)}
             />
           ))}

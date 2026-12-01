@@ -10,7 +10,12 @@ import { usePromise } from "@raycast/utils";
 import { basename } from "node:path";
 import { inspectDevServers, Scheme } from "../lib/devServers";
 import { errorMessage } from "../lib/exec";
-import { DEFAULT_FRONTEND_PORT, phoneQr, PhoneQr } from "../lib/phoneQr";
+import {
+  DEFAULT_FRONTEND_PORT,
+  ExtraTarget,
+  phoneQr,
+  PhoneQr,
+} from "../lib/phoneQr";
 
 const QR_WIDTH = 170;
 
@@ -50,7 +55,7 @@ async function read(worktree: string, repoPath: string): Promise<Reading> {
   const selfServing = servers.selfServing.get(worktree);
   const backend = pickBackend(servers.backendHttpsPorts, worktree);
   return {
-    qr: await phoneQr(repoPath, {
+    qr: await phoneQr(worktree, repoPath, {
       port,
       https: selfServing === "https",
       backendHttpsPort: backend?.httpsPort,
@@ -79,13 +84,51 @@ function warnings({ running, port, backend }: Reading, worktree: string) {
   return lines.join("\n>\n");
 }
 
+const EXTRA_HTTPS_NOTE =
+  "If the browser warns about the certificate, tap through it the first time on each phone.";
+
+function extraSections(extras: ExtraTarget[]): string[] {
+  return extras.flatMap(({ label, url, image, warnings }) => [
+    ...warnings.map((warning) => `> ⚠️ ${warning}`),
+    `## Open ${label}`,
+    ...(url.startsWith("https:") ? [EXTRA_HTTPS_NOTE] : []),
+    `![${label}](${image}?raycast-width=${QR_WIDTH})`,
+  ]);
+}
+
+function extraRows(extras: ExtraTarget[]) {
+  return extras.flatMap(({ label, url, info }, i) => [
+    <Detail.Metadata.Separator key={`${i}-separator`} />,
+    <Detail.Metadata.TagList key={`${i}-state`} title={label}>
+      <Detail.Metadata.TagList.Item text="running" color={Color.Green} />
+    </Detail.Metadata.TagList>,
+    <Detail.Metadata.Label key={`${i}-url`} title="URL" text={url} />,
+    ...info.map(({ title, value }, j) => (
+      <Detail.Metadata.Label
+        key={`${i}-info-${j}`}
+        title={title}
+        text={value}
+      />
+    )),
+  ]);
+}
+
+function showsOnlyExtras({ running, qr }: Reading): boolean {
+  return !running && qr.extras.length > 0;
+}
+
 function markdown(reading: Reading, worktree: string): string {
   const { qr, selfServing } = reading;
+  const extras = extraSections(qr.extras);
+  if (showsOnlyExtras(reading)) {
+    return extras.join("\n\n");
+  }
   if (selfServing !== undefined) {
     return [
       SELF_SERVING_NOTE[selfServing],
       "## Open the app",
       `![App](${qr.appImage}?raycast-width=${QR_WIDTH})`,
+      ...extras,
     ].join("\n\n");
   }
   return [
@@ -95,6 +138,7 @@ function markdown(reading: Reading, worktree: string): string {
     `![Certificate](${qr.certImage}?raycast-width=${QR_WIDTH})`,
     "## Step 2 — open the app",
     `![App](${qr.appImage}?raycast-width=${QR_WIDTH})`,
+    ...extras,
   ]
     .filter((block) => block.length > 0)
     .join("\n\n");
@@ -102,6 +146,14 @@ function markdown(reading: Reading, worktree: string): string {
 
 function metadata(reading: Reading, name: string) {
   const { qr, running, port, selfServing } = reading;
+  if (showsOnlyExtras(reading)) {
+    return (
+      <Detail.Metadata>
+        <Detail.Metadata.Label title="Worktree" text={name} />
+        {extraRows(qr.extras)}
+      </Detail.Metadata>
+    );
+  }
   return (
     <Detail.Metadata>
       <Detail.Metadata.Label title="Worktree" text={name} />
@@ -117,8 +169,30 @@ function metadata(reading: Reading, name: string) {
         <Detail.Metadata.Label title="Certificate" text={qr.certUrl} />
       )}
       <Detail.Metadata.Label title="App" text={qr.appUrl} />
+      {extraRows(qr.extras)}
     </Detail.Metadata>
   );
+}
+
+function copyActions(reading: Reading) {
+  const { qr, selfServing } = reading;
+  const extras = qr.extras.map(({ label, url }) => ({
+    title: `Copy ${label} URL`,
+    content: url,
+  }));
+  const own = [{ title: "Copy App URL", content: qr.appUrl }];
+  if (selfServing === undefined) {
+    own.push({ title: "Copy Certificate URL", content: qr.certUrl });
+  }
+  const actions = showsOnlyExtras(reading) ? extras : [...own, ...extras];
+  return actions.map(({ title, content }, i) => (
+    <Action.CopyToClipboard
+      key={i}
+      title={title}
+      content={content}
+      shortcut={i === 0 ? Keyboard.Shortcut.Common.Copy : undefined}
+    />
+  ));
 }
 
 export function PhoneQrDetail({
@@ -158,19 +232,7 @@ export function PhoneQrDetail({
             shortcut={Keyboard.Shortcut.Common.Refresh}
             onAction={revalidate}
           />
-          {data !== undefined && (
-            <Action.CopyToClipboard
-              title="Copy App URL"
-              content={data.qr.appUrl}
-              shortcut={Keyboard.Shortcut.Common.Copy}
-            />
-          )}
-          {data !== undefined && data.selfServing === undefined && (
-            <Action.CopyToClipboard
-              title="Copy Certificate URL"
-              content={data.qr.certUrl}
-            />
-          )}
+          {data !== undefined && copyActions(data)}
         </ActionPanel>
       }
     />

@@ -49,15 +49,16 @@ export function WorktreeList({ mode }: { mode: Mode }) {
   const { data: extras } = usePromise(
     inspectExtras,
     [repos.flatMap((repo) => repo.worktrees.map((worktree) => worktree.path))],
-    { execute: data !== undefined },
+    // Runs every worktree's script, so only where the user asked for Phone QR.
+    { execute: data !== undefined && mode === "phone-qr" },
   );
   const canRunClaude = hasHelper("cl");
   const canReview = hasHelper("git-review");
 
-  // Phone QR is driven by a script the repository has to supply itself.
+  // Phone QR is driven by a script the worktree or its repository supplies.
   function canPhoneQr(worktree: Worktree): boolean {
-    return existsSync(
-      join(expandHome(worktree.repoPath), "scripts", "phone-qr.sh"),
+    return [worktree.path, expandHome(worktree.repoPath)].some((root) =>
+      existsSync(join(root, "scripts", "phone-qr.sh")),
     );
   }
 

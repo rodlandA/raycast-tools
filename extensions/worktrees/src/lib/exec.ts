@@ -23,12 +23,17 @@ export async function exec(
   file: string,
   args: string[],
   cwd?: string,
+  timeoutMs?: number,
 ): Promise<string> {
   // A missing cwd fails with the same ENOENT as a missing program, so rule it out first.
   if (cwd !== undefined && !existsSync(cwd)) {
     throw new Error(`${cwd} no longer exists`);
   }
-  const { stdout } = await execFileAsync(file, args, { cwd, env: execEnv });
+  const { stdout } = await execFileAsync(file, args, {
+    cwd,
+    env: execEnv,
+    timeout: timeoutMs,
+  });
   return stdout;
 }
 

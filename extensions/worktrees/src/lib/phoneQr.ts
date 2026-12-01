@@ -10,6 +10,7 @@ import { expandHome } from "./worktrees";
 const QR_PIXELS = 512;
 const CACHE_DIR = "Library/Caches/worktrees-phone-qr";
 const SCRIPT = join("scripts", "phone-qr.sh");
+const EXTRAS_TIMEOUT_MS = 10_000;
 
 export const DEFAULT_FRONTEND_PORT = 3000;
 const DEFAULT_BACKEND_HTTPS_PORT = 5234;
@@ -102,8 +103,9 @@ function parseExtras(
 async function readUrls(
   root: string,
   args: string[],
+  timeoutMs?: number,
 ): Promise<Map<string, string[]>> {
-  return parseUrls(await exec(join(root, SCRIPT), args, root));
+  return parseUrls(await exec(join(root, SCRIPT), args, root, timeoutMs));
 }
 
 /** Worktree path to the labels of the extra targets its own phone-qr.sh reports. */
@@ -119,9 +121,9 @@ async function runningExtras(worktree: string): Promise<string[]> {
     return [];
   }
   try {
-    return parseExtras(await readUrls(worktree, ["--urls"])).map(
-      ({ label }) => label,
-    );
+    return parseExtras(
+      await readUrls(worktree, ["--urls"], EXTRAS_TIMEOUT_MS),
+    ).map(({ label }) => label);
   } catch {
     return [];
   }

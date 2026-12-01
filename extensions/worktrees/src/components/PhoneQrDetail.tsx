@@ -174,6 +174,27 @@ function metadata(reading: Reading, name: string) {
   );
 }
 
+function copyActions(reading: Reading) {
+  const { qr, selfServing } = reading;
+  const extras = qr.extras.map(({ label, url }) => ({
+    title: `Copy ${label} URL`,
+    content: url,
+  }));
+  const own = [{ title: "Copy App URL", content: qr.appUrl }];
+  if (selfServing === undefined) {
+    own.push({ title: "Copy Certificate URL", content: qr.certUrl });
+  }
+  const actions = showsOnlyExtras(reading) ? extras : [...own, ...extras];
+  return actions.map(({ title, content }, i) => (
+    <Action.CopyToClipboard
+      key={title}
+      title={title}
+      content={content}
+      shortcut={i === 0 ? Keyboard.Shortcut.Common.Copy : undefined}
+    />
+  ));
+}
+
 export function PhoneQrDetail({
   worktree,
   name,
@@ -211,19 +232,7 @@ export function PhoneQrDetail({
             shortcut={Keyboard.Shortcut.Common.Refresh}
             onAction={revalidate}
           />
-          {data !== undefined && (
-            <Action.CopyToClipboard
-              title="Copy App URL"
-              content={data.qr.appUrl}
-              shortcut={Keyboard.Shortcut.Common.Copy}
-            />
-          )}
-          {data !== undefined && data.selfServing === undefined && (
-            <Action.CopyToClipboard
-              title="Copy Certificate URL"
-              content={data.qr.certUrl}
-            />
-          )}
+          {data !== undefined && copyActions(data)}
         </ActionPanel>
       }
     />

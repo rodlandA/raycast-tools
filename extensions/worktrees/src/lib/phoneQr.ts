@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -128,8 +129,8 @@ async function runningExtras(worktree: string): Promise<string[]> {
 
 // Named for their content so a changed address never reuses a cached image.
 async function renderQr(name: string, url: string): Promise<string> {
-  const slug = url.replace(/\W+/g, "-").replace(/^-+|-+$/g, "");
-  const file = `${name}-${slug}.png`;
+  const hash = createHash("sha256").update(url).digest("hex").slice(0, 16);
+  const file = `${name}-${hash}.png`;
   const path = join(homedir(), CACHE_DIR, file);
   await QRCode.toFile(path, url, {
     width: QR_PIXELS,
@@ -172,10 +173,10 @@ export async function phoneQr(
   repoPath: string,
   target: PhoneQrTarget,
 ): Promise<PhoneQr> {
-  const values = await readUrls(
-    scriptRoot(worktree, repoPath),
-    scriptArgs(target),
-  );
+  const root = scriptRoot(worktree, repoPath);
+  const values = await readUrls(root, scriptArgs(target));
+  // The repository's script reports what the main checkout deployed, not this worktree.
+  const ownExtras = root === worktree ? parseExtras(values) : [];
 
   const [ip] = values.get("IP") ?? [];
   const [certUrl] = values.get("CERT_URL") ?? [];
@@ -188,7 +189,7 @@ export async function phoneQr(
   const [certImage, appImage, ...extras] = await Promise.all([
     renderQr("cert", certUrl),
     renderQr("app", appUrl),
-    ...parseExtras(values).map(async (extra) => ({
+    ...ownExtras.map(async (extra) => ({
       ...extra,
       image: await renderQr("extra", extra.url),
     })),

@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -7,6 +8,7 @@ import { expandHome } from "./worktrees";
 
 const QR_PIXELS = 512;
 const CACHE_DIR = "Library/Caches/worktrees-phone-qr";
+const SCRIPT = join("scripts", "phone-qr.sh");
 
 export const DEFAULT_FRONTEND_PORT = 3000;
 const DEFAULT_BACKEND_HTTPS_PORT = 5234;
@@ -18,6 +20,12 @@ export interface PhoneQrTarget {
   backendHttpsPort?: number;
 }
 
+export interface ExtraTarget {
+  label: string;
+  url: string;
+  image: string;
+}
+
 export interface PhoneQr {
   ip: string;
   certUrl: string;
@@ -25,17 +33,30 @@ export interface PhoneQr {
   /** Tilde paths: Raycast markdown renders those and ignores `file://` ones. */
   certImage: string;
   appImage: string;
+  /** Further places to open this worktree, one per `EXTRA=<label> <url>` line. */
+  extras: ExtraTarget[];
 }
 
-function parseUrls(stdout: string): Map<string, string> {
-  const values = new Map<string, string>();
+function parseUrls(stdout: string): Map<string, string[]> {
+  const values = new Map<string, string[]>();
   for (const line of stdout.split("\n")) {
     const separator = line.indexOf("=");
     if (separator > 0) {
-      values.set(line.slice(0, separator), line.slice(separator + 1).trim());
+      const key = line.slice(0, separator);
+      const value = line.slice(separator + 1).trim();
+      values.set(key, [...(values.get(key) ?? []), value]);
     }
   }
   return values;
+}
+
+async function renderExtra(value: string): Promise<ExtraTarget[]> {
+  const match = /^(.+) (\S+)$/.exec(value);
+  if (match === null) {
+    return [];
+  }
+  const [, label, url] = match;
+  return [{ label, url, image: await renderQr("extra", url) }];
 }
 
 // Named for their content so a changed address never reuses a cached image.
@@ -68,29 +89,37 @@ function scriptArgs({
   return args;
 }
 
+// The worktree's own script knows what that worktree runs; the repository's covers one that predates it.
+function scriptRoot(worktree: string, repoPath: string): string {
+  return existsSync(join(worktree, SCRIPT)) ? worktree : expandHome(repoPath);
+}
+
 /**
- * Builds the two phone URLs by asking the repository's own phone-qr.sh, so the
+ * Builds the phone URLs by asking the worktree's phone-qr.sh, so the
  * addresses stay defined in one place, and renders each as a PNG.
  */
 export async function phoneQr(
+  worktree: string,
   repoPath: string,
   target: PhoneQrTarget,
 ): Promise<PhoneQr> {
-  const root = expandHome(repoPath);
-  const script = join(root, "scripts", "phone-qr.sh");
-  const values = parseUrls(await exec(script, scriptArgs(target), root));
+  const root = scriptRoot(worktree, repoPath);
+  const values = parseUrls(
+    await exec(join(root, SCRIPT), scriptArgs(target), root),
+  );
 
-  const ip = values.get("IP");
-  const certUrl = values.get("CERT_URL");
-  const appUrl = values.get("APP_URL");
+  const [ip] = values.get("IP") ?? [];
+  const [certUrl] = values.get("CERT_URL") ?? [];
+  const [appUrl] = values.get("APP_URL") ?? [];
   if (ip === undefined || certUrl === undefined || appUrl === undefined) {
     throw new Error("phone-qr.sh did not report an address");
   }
 
   await mkdir(join(homedir(), CACHE_DIR), { recursive: true });
-  const [certImage, appImage] = await Promise.all([
+  const [certImage, appImage, ...extras] = await Promise.all([
     renderQr("cert", certUrl),
     renderQr("app", appUrl),
+    ...(values.get("EXTRA") ?? []).map(renderExtra),
   ]);
-  return { ip, certUrl, appUrl, certImage, appImage };
+  return { ip, certUrl, appUrl, certImage, appImage, extras: extras.flat() };
 }

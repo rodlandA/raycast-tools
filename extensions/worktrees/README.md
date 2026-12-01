@@ -69,7 +69,11 @@ the first one is ⌘↵:
 `passing`, `failing` or `running` from its checks.
 
 **Phone QR** — QR codes for opening a worktree's running dev server on a phone.
-Only shown for repositories that provide a `scripts/phone-qr.sh`.
+Only shown for repositories that provide a `scripts/phone-qr.sh`. The worktree's
+own copy runs, or the repository's when the worktree has none. It is called with
+`--urls` and prints `IP=`, `CERT_URL=` and `APP_URL=` lines. Each
+`EXTRA=<label> <url>` line it adds becomes one more QR code under that label,
+and when no dev server is running those are all the view shows.
 
 ## What the actions need
 

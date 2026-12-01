@@ -10,7 +10,12 @@ import { usePromise } from "@raycast/utils";
 import { basename } from "node:path";
 import { inspectDevServers, Scheme } from "../lib/devServers";
 import { errorMessage } from "../lib/exec";
-import { DEFAULT_FRONTEND_PORT, phoneQr, PhoneQr } from "../lib/phoneQr";
+import {
+  DEFAULT_FRONTEND_PORT,
+  ExtraTarget,
+  phoneQr,
+  PhoneQr,
+} from "../lib/phoneQr";
 
 const QR_WIDTH = 170;
 
@@ -50,7 +55,7 @@ async function read(worktree: string, repoPath: string): Promise<Reading> {
   const selfServing = servers.selfServing.get(worktree);
   const backend = pickBackend(servers.backendHttpsPorts, worktree);
   return {
-    qr: await phoneQr(repoPath, {
+    qr: await phoneQr(worktree, repoPath, {
       port,
       https: selfServing === "https",
       backendHttpsPort: backend?.httpsPort,
@@ -79,13 +84,25 @@ function warnings({ running, port, backend }: Reading, worktree: string) {
   return lines.join("\n>\n");
 }
 
+function extraSections(extras: ExtraTarget[]): string[] {
+  return extras.flatMap(({ label, image }) => [
+    `## ${label}`,
+    `![${label}](${image}?raycast-width=${QR_WIDTH})`,
+  ]);
+}
+
 function markdown(reading: Reading, worktree: string): string {
-  const { qr, selfServing } = reading;
+  const { qr, running, selfServing } = reading;
+  const extras = extraSections(qr.extras);
+  if (!running && extras.length > 0) {
+    return extras.join("\n\n");
+  }
   if (selfServing !== undefined) {
     return [
       SELF_SERVING_NOTE[selfServing],
       "## Open the app",
       `![App](${qr.appImage}?raycast-width=${QR_WIDTH})`,
+      ...extras,
     ].join("\n\n");
   }
   return [
@@ -95,6 +112,7 @@ function markdown(reading: Reading, worktree: string): string {
     `![Certificate](${qr.certImage}?raycast-width=${QR_WIDTH})`,
     "## Step 2 — open the app",
     `![App](${qr.appImage}?raycast-width=${QR_WIDTH})`,
+    ...extras,
   ]
     .filter((block) => block.length > 0)
     .join("\n\n");
@@ -117,6 +135,9 @@ function metadata(reading: Reading, name: string) {
         <Detail.Metadata.Label title="Certificate" text={qr.certUrl} />
       )}
       <Detail.Metadata.Label title="App" text={qr.appUrl} />
+      {qr.extras.map(({ label, url }) => (
+        <Detail.Metadata.Label key={url} title={label} text={url} />
+      ))}
     </Detail.Metadata>
   );
 }

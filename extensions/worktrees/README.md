@@ -93,5 +93,5 @@ and when no dev server is running those are all the view shows.
 Raycast starts an extension with a minimal `PATH`, so `src/lib/exec.ts` sets one
 that covers `/opt/homebrew/bin`, `/usr/local/bin` and `~/.local/bin` — without
 it `git`, `gh` and `code` are not found. Phone QR writes its images to
-`~/Library/Caches/worktrees-phone-qr/`, because Raycast markdown ignores
-`file://` images.
+`~/Library/Caches/worktrees-phone-qr/` and links them by absolute path, because
+Raycast 2 does not expand `~` in markdown images.

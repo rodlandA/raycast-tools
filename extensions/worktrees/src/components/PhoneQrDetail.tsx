@@ -91,10 +91,14 @@ function extraSections(extras: ExtraTarget[]): string[] {
   ]);
 }
 
+function showsOnlyExtras({ running, qr }: Reading): boolean {
+  return !running && qr.extras.length > 0;
+}
+
 function markdown(reading: Reading, worktree: string): string {
-  const { qr, running, selfServing } = reading;
+  const { qr, selfServing } = reading;
   const extras = extraSections(qr.extras);
-  if (!running && extras.length > 0) {
+  if (showsOnlyExtras(reading)) {
     return extras.join("\n\n");
   }
   if (selfServing !== undefined) {
@@ -120,6 +124,18 @@ function markdown(reading: Reading, worktree: string): string {
 
 function metadata(reading: Reading, name: string) {
   const { qr, running, port, selfServing } = reading;
+  const extraRows = qr.extras.map(({ label, url }) => (
+    <Detail.Metadata.Label key={url} title={label} text={url} />
+  ));
+  if (showsOnlyExtras(reading)) {
+    return (
+      <Detail.Metadata>
+        <Detail.Metadata.Label title="Worktree" text={name} />
+        <Detail.Metadata.Separator />
+        {extraRows}
+      </Detail.Metadata>
+    );
+  }
   return (
     <Detail.Metadata>
       <Detail.Metadata.Label title="Worktree" text={name} />
@@ -135,9 +151,7 @@ function metadata(reading: Reading, name: string) {
         <Detail.Metadata.Label title="Certificate" text={qr.certUrl} />
       )}
       <Detail.Metadata.Label title="App" text={qr.appUrl} />
-      {qr.extras.map(({ label, url }) => (
-        <Detail.Metadata.Label key={url} title={label} text={url} />
-      ))}
+      {extraRows}
     </Detail.Metadata>
   );
 }

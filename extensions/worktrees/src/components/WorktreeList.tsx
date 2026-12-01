@@ -33,6 +33,7 @@ import {
   Worktree,
 } from "../lib/worktrees";
 import { NewWorktreeForm } from "./NewWorktreeForm";
+import { inspectExtras } from "../lib/phoneQr";
 import { PhoneQrDetail } from "./PhoneQrDetail";
 import { ScriptList } from "./ScriptList";
 
@@ -45,6 +46,11 @@ export function WorktreeList({ mode }: { mode: Mode }) {
   ]);
   const { data: servers } = usePromise(inspectDevServers, []);
   const repos = data ?? [];
+  const { data: extras } = usePromise(
+    inspectExtras,
+    [repos.flatMap((repo) => repo.worktrees.map((worktree) => worktree.path))],
+    { execute: data !== undefined },
+  );
   const canRunClaude = hasHelper("cl");
   const canReview = hasHelper("git-review");
 
@@ -286,7 +292,7 @@ export function WorktreeList({ mode }: { mode: Mode }) {
               title={worktree.name}
               keywords={[repo.name, worktree.branch]}
               icon={worktree.isMain ? Icon.House : Icon.Folder}
-              accessories={worktreeAccessories(worktree, servers)}
+              accessories={worktreeAccessories(worktree, servers, extras)}
               actions={actionsFor(worktree)}
             />
           ))}

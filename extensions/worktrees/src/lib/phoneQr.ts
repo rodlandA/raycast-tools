@@ -30,7 +30,7 @@ export interface PhoneQr {
   ip: string;
   certUrl: string;
   appUrl: string;
-  /** Tilde paths: Raycast markdown renders those and ignores `file://` ones. */
+  /** Absolute paths: Raycast 2 does not expand `~` in markdown images. */
   certImage: string;
   appImage: string;
   /** Further places to open this worktree, one per `EXTRA=<label> <url>` line. */
@@ -50,23 +50,51 @@ function parseUrls(stdout: string): Map<string, string[]> {
   return values;
 }
 
-async function renderExtra(value: string): Promise<ExtraTarget[]> {
-  const match = /^(.+) (\S+)$/.exec(value);
-  if (match === null) {
+function parseExtras(values: Map<string, string[]>) {
+  return (values.get("EXTRA") ?? []).flatMap((value) => {
+    const match = /^(.+) (\S+)$/.exec(value);
+    return match === null ? [] : [{ label: match[1], url: match[2] }];
+  });
+}
+
+async function readUrls(
+  root: string,
+  args: string[],
+): Promise<Map<string, string[]>> {
+  return parseUrls(await exec(join(root, SCRIPT), args, root));
+}
+
+/** Worktree path to the labels of the extra targets its own phone-qr.sh reports. */
+export async function inspectExtras(
+  worktrees: string[],
+): Promise<Map<string, string[]>> {
+  const labels = await Promise.all(worktrees.map(runningExtras));
+  return new Map(worktrees.map((worktree, i) => [worktree, labels[i]]));
+}
+
+async function runningExtras(worktree: string): Promise<string[]> {
+  if (!existsSync(join(worktree, SCRIPT))) {
     return [];
   }
-  const [, label, url] = match;
-  return [{ label, url, image: await renderQr("extra", url) }];
+  try {
+    return parseExtras(await readUrls(worktree, ["--urls"])).map(
+      ({ label }) => label,
+    );
+  } catch {
+    return [];
+  }
 }
 
 // Named for their content so a changed address never reuses a cached image.
 async function renderQr(name: string, url: string): Promise<string> {
-  const file = `${name}-${url.replace(/\W+/g, "-")}.png`;
-  await QRCode.toFile(join(homedir(), CACHE_DIR, file), url, {
+  const slug = url.replace(/\W+/g, "-").replace(/^-+|-+$/g, "");
+  const file = `${name}-${slug}.png`;
+  const path = join(homedir(), CACHE_DIR, file);
+  await QRCode.toFile(path, url, {
     width: QR_PIXELS,
     margin: 2,
   });
-  return `~/${CACHE_DIR}/${file}`;
+  return path;
 }
 
 // Flags only where they differ from the defaults, so a checkout whose phone-qr.sh predates them still works.
@@ -103,9 +131,9 @@ export async function phoneQr(
   repoPath: string,
   target: PhoneQrTarget,
 ): Promise<PhoneQr> {
-  const root = scriptRoot(worktree, repoPath);
-  const values = parseUrls(
-    await exec(join(root, SCRIPT), scriptArgs(target), root),
+  const values = await readUrls(
+    scriptRoot(worktree, repoPath),
+    scriptArgs(target),
   );
 
   const [ip] = values.get("IP") ?? [];
@@ -119,7 +147,11 @@ export async function phoneQr(
   const [certImage, appImage, ...extras] = await Promise.all([
     renderQr("cert", certUrl),
     renderQr("app", appUrl),
-    ...(values.get("EXTRA") ?? []).map(renderExtra),
+    ...parseExtras(values).map(async ({ label, url }) => ({
+      label,
+      url,
+      image: await renderQr("extra", url),
+    })),
   ]);
-  return { ip, certUrl, appUrl, certImage, appImage, extras: extras.flat() };
+  return { ip, certUrl, appUrl, certImage, appImage, extras };
 }
